@@ -31,3 +31,11 @@ Thumbs.db
 # Migration & internal backups
 migrasi.md
 .saved_modules
+
+# Prisma SQLite & Test Artifacts
+*.db
+*.db-journal
+coverage/
+Backend/.env
+Frontend/.env
+
