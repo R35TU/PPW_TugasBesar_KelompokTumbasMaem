@@ -105,7 +105,49 @@ async function main() {
     });
   }
 
-  console.log('Seed completed: admin, konsultan, dinas (password: password123)');
+  const sampleContracts = [
+    {
+      name: 'PEMELIHARAAN BERKALA JL. MT HARYONO',
+      activityType: 'Pengawasan Teknis',
+      spkNumber: '000.3.3/1128/KONST/BM/X/2026',
+      spmkNumber: '000.3.3/1128/KONST/BM/X/2026',
+      startDate: new Date('2026-10-20'),
+      endDate: new Date('2027-01-18'),
+      contractValue: 2450000000,
+      fundingSource: 'APBD Kab. Purbalingga',
+      description:
+        'Pengawasan teknis pemeliharaan berkala Jl. MT Haryono (3 ruas jalan).',
+      status: 'ACTIVE',
+    },
+    {
+      name: 'PENINGKATAN JALAN RUAS KALIMANAH - KUTASARI',
+      activityType: 'Manajemen Konstruksi',
+      spkNumber: '000.3.3/1129/KONST/BM/X/2026',
+      spmkNumber: '000.3.3/1129/KONST/BM/X/2026',
+      startDate: new Date('2026-10-20'),
+      endDate: new Date('2026-12-31'),
+      contractValue: 1850000000,
+      fundingSource: 'DAK Kab. Purbalingga',
+      description: 'Manajemen konstruksi peningkatan jalan ruas Kalimanah - Kutasari.',
+      status: 'COMPLETED',
+    },
+  ];
+
+  for (const contract of sampleContracts) {
+    await prisma.contract.upsert({
+      where: { spkNumber: contract.spkNumber },
+      update: {},
+      create: {
+        ...contract,
+        dinasId: dinas.id,
+        createdById: konsultan.id,
+      },
+    });
+  }
+
+  console.log(
+    'Seed completed: admin, konsultan, dinas (password: password123) + 2 contoh kontrak',
+  );
 }
 
 main()
