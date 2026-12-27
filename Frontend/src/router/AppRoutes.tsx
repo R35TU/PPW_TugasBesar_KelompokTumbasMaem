@@ -19,6 +19,8 @@ const Register = lazy(() => import('../pages/auth/Register'));
 const Hero = lazy(() => import('../Hero/hero'));
 const UserManagement = lazy(() => import('../pages/admin/UserManagement'));
 const AuditLogs = lazy(() => import('../pages/audit/AuditLogs'));
+const DaftarKontrak = lazy(() => import('../pages/kontrak/DaftarKontrak'));
+const DetailKontrak = lazy(() => import('../pages/kontrak/DetailKontrak'));
 
 // Modul Form
 const FormKontrak = lazy(() => import('../pages/forms/FormKontrak'));
@@ -102,37 +104,16 @@ export const AppRoutes: React.FC = () => {
             </Route>
             <Route path="/audit-logs" element={<AuditLogs />} />
 
-            <Route
-              path="/kontrak"
-              element={
-                <ModulePlaceholder
-                  title="Daftar Kontrak Pengawasan"
-                  assignee="Anggota 2"
-                  actionButtons={[
-                    { label: '+ Tambah Kontrak', to: '/kontrak/tambah' },
-                    { label: 'Edit Kontrak', to: '/kontrak/kontrak-mt-haryono-demo/edit' },
-                  ]}
-                />
-              }
-            />
+            {/* Modul Kontrak (Task 2) */}
+            <Route element={<ProtectedRoute allowedRoles={['KONSULTAN', 'DINAS']} />}>
+              <Route path="/kontrak" element={<DaftarKontrak />} />
+              <Route path="/kontrak/:id" element={<DetailKontrak />} />
+            </Route>
 
-            <Route path="/kontrak/tambah" element={<FormKontrak />} />
-
-            <Route
-              path="/kontrak/:id"
-              element={
-                <ModulePlaceholder
-                  title="Detail Kontrak & Lingkup Kegiatan"
-                  assignee="Anggota 3"
-                  actionButtons={[
-                    { label: 'Edit Kontrak Ini', to: '/kontrak/kontrak-mt-haryono-demo/edit' },
-                    { label: '+ Tambah Ruas Kegiatan', to: '/kontrak/kontrak-mt-haryono-demo/kegiatan/tambah' },
-                  ]}
-                />
-              }
-            />
-
-            <Route path="/kontrak/:id/edit" element={<FormKontrak />} />
+            <Route element={<ProtectedRoute allowedRoles={['KONSULTAN']} />}>
+              <Route path="/kontrak/tambah" element={<FormKontrak />} />
+              <Route path="/kontrak/:id/edit" element={<FormKontrak />} />
+            </Route>
 
             <Route path="/kontrak/:contractId/kegiatan/tambah" element={<FormKegiatan />} />
 

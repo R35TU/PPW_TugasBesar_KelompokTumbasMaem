@@ -24,8 +24,34 @@ model User {
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
   auditLogs       AuditLog[]
+  contractsOwned  Contract[] @relation("ContractDinas")
+  contractsCreated Contract[] @relation("ContractCreator")
 
   @@index([role])
+}
+
+model Contract {
+  id            String   @id @default(uuid())
+  name          String
+  activityType  String
+  spkNumber     String   @unique
+  spmkNumber    String
+  startDate     DateTime
+  endDate       DateTime
+  contractValue Decimal
+  fundingSource String
+  description   String?
+  status        String   @default("ACTIVE") // ACTIVE | COMPLETED
+  dinasId       String?
+  dinas         User?    @relation("ContractDinas", fields: [dinasId], references: [id], onDelete: SetNull)
+  createdById   String?
+  createdBy     User?    @relation("ContractCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([dinasId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model AuditLog {

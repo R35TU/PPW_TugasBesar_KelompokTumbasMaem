@@ -24,6 +24,26 @@ export interface AuditLogAiSummaryResult {
   recommendations: string[];
 }
 
+export interface ContractInputForAi {
+  name: string;
+  activityType: string;
+  spkNumber: string;
+  spmkNumber: string;
+  startDate: Date;
+  endDate: Date;
+  contractValue: string;
+  fundingSource: string;
+  description: string | null;
+  status: string;
+  dinasName: string | null;
+}
+
+export interface ContractAiBriefResult {
+  executiveBrief: string;
+  missingOrWeakFields: string[];
+  reviewNotes: string[];
+}
+
 @Injectable()
 export class GeminiClientService {
   private readonly logger = new Logger(GeminiClientService.name);
@@ -33,20 +53,6 @@ export class GeminiClientService {
   async summarizeAuditLogs(
     logs: AuditLogInputForAi[],
   ): Promise<AuditLogAiSummaryResult> {
-    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
-    if (!apiKey) {
-      throw new ServiceUnavailableException(
-        'GEMINI_API_KEY belum dikonfigurasi pada server.',
-      );
-    }
-
-    const model =
-      this.configService.get<string>('GEMINI_MODEL')?.trim() ||
-      'gemini-2.5-flash';
-    const timeoutMs = Number(
-      this.configService.get<string>('GEMINI_TIMEOUT_MS') || 10000,
-    );
-
     const compactLogs = logs.slice(0, 50).map((log) => ({
       waktu: log.createdAt.toISOString(),
       aktor: log.actorName,
@@ -65,6 +71,54 @@ export class GeminiClientService {
       `Data log (${compactLogs.length} baris):`,
       JSON.stringify(compactLogs),
     ].join('\n');
+
+    const rawText = await this.requestJsonText(prompt);
+    return this.parseAndValidateSummary(rawText);
+  }
+
+  async reviewContractBrief(
+    contract: ContractInputForAi,
+  ): Promise<ContractAiBriefResult> {
+    const prompt = [
+      'Anda adalah asisten administrasi kontrak pengawasan konstruksi SAKA-REP.',
+      'Tinjau kelengkapan metadata kontrak berikut dan berikan ringkasan singkat dalam Bahasa Indonesia.',
+      'Jangan mengubah, memvalidasi ulang, atau menghitung ulang nilai kontrak, nomor SPK, pemilik dinas, maupun tanggal.',
+      'Kembalikan HANYA JSON valid tanpa markdown dengan struktur persis:',
+      '{"executiveBrief": string, "missingOrWeakFields": string[], "reviewNotes": string[]}',
+      'Data kontrak:',
+      JSON.stringify({
+        nama: contract.name,
+        jenisKegiatan: contract.activityType,
+        nomorSpk: contract.spkNumber,
+        nomorSpmk: contract.spmkNumber,
+        tanggalMulai: contract.startDate.toISOString().slice(0, 10),
+        tanggalSelesai: contract.endDate.toISOString().slice(0, 10),
+        nilaiKontrak: contract.contractValue,
+        sumberDana: contract.fundingSource,
+        deskripsi: contract.description || '',
+        status: contract.status,
+        pemilikDinas: contract.dinasName || '',
+      }),
+    ].join('\n');
+
+    const rawText = await this.requestJsonText(prompt);
+    return this.parseAndValidateContractBrief(rawText);
+  }
+
+  private async requestJsonText(prompt: string): Promise<string> {
+    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
+    if (!apiKey) {
+      throw new ServiceUnavailableException(
+        'GEMINI_API_KEY belum dikonfigurasi pada server.',
+      );
+    }
+
+    const model =
+      this.configService.get<string>('GEMINI_MODEL')?.trim() ||
+      'gemini-2.5-flash';
+    const timeoutMs = Number(
+      this.configService.get<string>('GEMINI_TIMEOUT_MS') || 10000,
+    );
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -95,10 +149,7 @@ export class GeminiClientService {
       }
 
       const payload = (await response.json()) as Record<string, any>;
-      const rawText =
-        payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
-      return this.parseAndValidateSummary(rawText);
+      return payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     } catch (error: any) {
       if (error?.name === 'AbortError') {
         throw new GatewayTimeoutException(
@@ -121,7 +172,7 @@ export class GeminiClientService {
     }
   }
 
-  parseAndValidateSummary(rawText: string): AuditLogAiSummaryResult {
+  private parseJsonObject(rawText: string): Record<string, unknown> {
     if (!rawText || typeof rawText !== 'string') {
       throw new BadGatewayException('Output AI kosong atau tidak valid.');
     }
@@ -143,7 +194,18 @@ export class GeminiClientService {
       throw new BadGatewayException('Struktur JSON output AI tidak valid.');
     }
 
-    const obj = parsed as Record<string, unknown>;
+    return parsed as Record<string, unknown>;
+  }
+
+  private cleanStringArray(items: unknown[]): string[] {
+    return items
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+  }
+
+  parseAndValidateSummary(rawText: string): AuditLogAiSummaryResult {
+    const obj = this.parseJsonObject(rawText);
+
     if (
       typeof obj.summary !== 'string' ||
       !obj.summary.trim() ||
@@ -155,18 +217,31 @@ export class GeminiClientService {
       );
     }
 
-    const notablePatterns = obj.notablePatterns
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .map((item) => item.trim());
-
-    const recommendations = obj.recommendations
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .map((item) => item.trim());
-
     return {
       summary: obj.summary.trim(),
-      notablePatterns,
-      recommendations,
+      notablePatterns: this.cleanStringArray(obj.notablePatterns),
+      recommendations: this.cleanStringArray(obj.recommendations),
+    };
+  }
+
+  parseAndValidateContractBrief(rawText: string): ContractAiBriefResult {
+    const obj = this.parseJsonObject(rawText);
+
+    if (
+      typeof obj.executiveBrief !== 'string' ||
+      !obj.executiveBrief.trim() ||
+      !Array.isArray(obj.missingOrWeakFields) ||
+      !Array.isArray(obj.reviewNotes)
+    ) {
+      throw new BadGatewayException(
+        'Output AI harus memuat executiveBrief, missingOrWeakFields[], dan reviewNotes[].',
+      );
+    }
+
+    return {
+      executiveBrief: obj.executiveBrief.trim(),
+      missingOrWeakFields: this.cleanStringArray(obj.missingOrWeakFields),
+      reviewNotes: this.cleanStringArray(obj.reviewNotes),
     };
   }
 }

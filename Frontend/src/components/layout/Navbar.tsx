@@ -24,6 +24,8 @@ export const Navbar: React.FC = () => {
     if (path.startsWith('/users')) return 'Manajemen Akun';
     if (path.startsWith('/audit-logs')) return 'Audit Log Aktivitas';
     if (path === '/kontrak') return 'Daftar Kontrak';
+    if (path === '/kontrak/tambah') return 'Tambah Kontrak';
+    if (path.endsWith('/edit') && path.startsWith('/kontrak/')) return 'Edit Kontrak';
     if (path.startsWith('/kontrak/')) return 'Detail Kontrak';
     if (path.startsWith('/laporan')) return 'Laporan Proyek';
     if (path.startsWith('/timeline')) return 'Kronologi Proyek';

@@ -32,6 +32,7 @@ export const MAIN_NAV_ITEMS: NavMenuItem[] = [
     title: 'Kontrak',
     path: '/kontrak',
     icon: <Folder className="w-5 h-5" />,
+    roles: ['KONSULTAN', 'DINAS'],
   },
   {
     title: 'Laporan',
