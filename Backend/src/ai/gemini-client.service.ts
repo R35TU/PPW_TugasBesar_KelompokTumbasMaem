@@ -44,6 +44,26 @@ export interface ContractAiBriefResult {
   reviewNotes: string[];
 }
 
+export interface WorkItemSuggestionInputForAi {
+  activityName: string;
+  location: string;
+  contractorName: string;
+  contractName: string;
+  contractActivityType: string;
+  existingDescriptions: string[];
+  additionalContext?: string;
+}
+
+export interface WorkItemSuggestionItem {
+  divisionName: string;
+  description: string;
+  unit: string;
+}
+
+export interface WorkItemSuggestionsAiResult {
+  suggestions: WorkItemSuggestionItem[];
+}
+
 @Injectable()
 export class GeminiClientService {
   private readonly logger = new Logger(GeminiClientService.name);
@@ -105,19 +125,50 @@ export class GeminiClientService {
     return this.parseAndValidateContractBrief(rawText);
   }
 
+  async suggestWorkItems(
+    input: WorkItemSuggestionInputForAi,
+  ): Promise<WorkItemSuggestionsAiResult> {
+    const prompt = [
+      'Anda adalah asisten teknis penyusunan RKK Ringkas (daftar item pekerjaan konstruksi) pada sistem SAKA-REP.',
+      'Berdasarkan nama kegiatan, lokasi, dan konteks kontrak berikut, sarankan 4 hingga 8 draf item pekerjaan awal yang relevan dalam Bahasa Indonesia.',
+      'Jangan menghitung bobot persen, volume target, harga satuan, maupun progres fisik. Pengguna akan memilih dan melengkapi angka secara manual.',
+      'Hindari duplikasi dengan item pekerjaan yang sudah ada.',
+      'Kembalikan HANYA JSON valid tanpa markdown dengan struktur persis:',
+      '{"suggestions": [{"divisionName": string, "description": string, "unit": string}]}',
+      'Contoh satuan umum: Ls, m1, m2, m3, kg, ton, unit, titik.',
+      'Data kegiatan:',
+      JSON.stringify({
+        namaKegiatan: input.activityName,
+        lokasi: input.location,
+        kontraktor: input.contractorName,
+        namaKontrak: input.contractName,
+        jenisKegiatanKontrak: input.contractActivityType,
+        itemSudahAda: input.existingDescriptions.slice(0, 30),
+        catatanTambahan: input.additionalContext || '',
+      }),
+    ].join('\n');
+
+    const rawText = await this.requestJsonText(prompt);
+    return this.parseAndValidateWorkItemSuggestions(rawText);
+  }
+
   private async requestJsonText(prompt: string): Promise<string> {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
-    if (!apiKey) {
+    if (
+      !apiKey ||
+      apiKey.toLowerCase().startsWith('replace-with-') ||
+      apiKey === 'api-key-google-ai-studio'
+    ) {
       throw new ServiceUnavailableException(
-        'GEMINI_API_KEY belum dikonfigurasi pada server.',
+        'GEMINI_API_KEY belum diisi dengan API Key asli pada file Backend/.env.',
       );
     }
 
     const model =
       this.configService.get<string>('GEMINI_MODEL')?.trim() ||
-      'gemini-2.5-flash';
+      'gemini-3.5-flash-lite';
     const timeoutMs = Number(
-      this.configService.get<string>('GEMINI_TIMEOUT_MS') || 10000,
+      this.configService.get<string>('GEMINI_TIMEOUT_MS') || 20000,
     );
 
     const controller = new AbortController();
@@ -126,11 +177,14 @@ export class GeminiClientService {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model,
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      )}:generateContent`;
 
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
@@ -142,9 +196,18 @@ export class GeminiClientService {
       });
 
       if (!response.ok) {
-        this.logger.warn(`Gemini API returned status ${response.status}`);
+        let providerMessage = '';
+        try {
+          const errBody = (await response.json()) as Record<string, any>;
+          providerMessage = errBody?.error?.message || '';
+        } catch {
+          providerMessage = '';
+        }
+        this.logger.warn(
+          `Gemini API returned status ${response.status}${providerMessage ? `: ${providerMessage}` : ''}`,
+        );
         throw new BadGatewayException(
-          `Layanan Gemini AI mengembalikan status ${response.status}.`,
+          `Layanan Gemini AI mengembalikan status ${response.status}${providerMessage ? ` (${providerMessage})` : ''}.`,
         );
       }
 
@@ -243,5 +306,43 @@ export class GeminiClientService {
       missingOrWeakFields: this.cleanStringArray(obj.missingOrWeakFields),
       reviewNotes: this.cleanStringArray(obj.reviewNotes),
     };
+  }
+
+  parseAndValidateWorkItemSuggestions(
+    rawText: string,
+  ): WorkItemSuggestionsAiResult {
+    const obj = this.parseJsonObject(rawText);
+
+    if (!Array.isArray(obj.suggestions)) {
+      throw new BadGatewayException(
+        'Output AI harus memuat array suggestions[].',
+      );
+    }
+
+    const suggestions: WorkItemSuggestionItem[] = [];
+    for (const item of obj.suggestions) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const record = item as Record<string, unknown>;
+      const divisionName =
+        typeof record.divisionName === 'string' && record.divisionName.trim()
+          ? record.divisionName.trim().slice(0, 100)
+          : 'Umum';
+      const description =
+        typeof record.description === 'string' ? record.description.trim().slice(0, 200) : '';
+      const unit =
+        typeof record.unit === 'string' ? record.unit.trim().slice(0, 30) : '';
+
+      if (!description || !unit) continue;
+      suggestions.push({ divisionName, description, unit });
+      if (suggestions.length >= 12) break;
+    }
+
+    if (suggestions.length === 0) {
+      throw new BadGatewayException(
+        'Output AI tidak memuat saran item pekerjaan yang valid.',
+      );
+    }
+
+    return { suggestions };
   }
 }

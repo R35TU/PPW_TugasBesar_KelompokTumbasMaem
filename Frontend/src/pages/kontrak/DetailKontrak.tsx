@@ -7,15 +7,24 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
+  Edit2,
   Edit3,
+  Eye,
   FileText,
   Folder,
+  HardHat,
   Info,
   Layers,
+  MapPin,
+  Plus,
   ShieldAlert,
+  Trash2,
+  TrendingUp,
   User,
 } from 'lucide-react';
+import { activityService } from '../../services/activity.service';
 import { contractService } from '../../services/contract.service';
+import { ActivityItem } from '../../types/activity.types';
 import { ContractAiBrief, ContractItem } from '../../types/contract.types';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
@@ -54,6 +63,24 @@ export const DetailKontrak: React.FC = () => {
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
 
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
+  const [contractProgressPercent, setContractProgressPercent] = useState(0);
+
+  const loadActivities = async (contractId: string) => {
+    try {
+      setActivitiesLoading(true);
+      const actRes = await activityService.listByContract(contractId, { limit: 100 });
+      setActivities(actRes.data || []);
+      setContractProgressPercent(actRes.meta?.contractProgressPercent ?? 0);
+    } catch {
+      setActivities([]);
+      setContractProgressPercent(0);
+    } finally {
+      setActivitiesLoading(false);
+    }
+  };
+
   useEffect(() => {
     const load = async () => {
       if (!id) return;
@@ -62,6 +89,7 @@ export const DetailKontrak: React.FC = () => {
         setError(null);
         const res = await contractService.getById(id);
         setContract(res.data);
+        await loadActivities(id);
       } catch (err: any) {
         const status = err?.response?.status;
         if (status === 403) {
@@ -349,15 +377,153 @@ export const DetailKontrak: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-corporate-border p-6 shadow-sm space-y-3">
-        <div className="flex items-center gap-2.5 pb-3 border-b border-corporate-border text-corporate-navy font-bold text-sm">
-          <Layers className="w-4 h-4" />
-          <span>Daftar Kegiatan</span>
+      <div className="bg-white rounded-2xl border border-corporate-border p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-corporate-border">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2.5 text-corporate-navy font-bold text-sm">
+              <Layers className="w-4 h-4" />
+              <span>Daftar Kegiatan & Progres Fisik ({activities.length})</span>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-corporate-slate">
+              <span className="inline-flex items-center gap-1 font-semibold text-corporate-navy">
+                <TrendingUp className="w-3.5 h-3.5" />
+                Progres Kontrak: {contractProgressPercent.toFixed(2)}%
+              </span>
+              <div className="w-32 h-2 bg-corporate-slateLighter rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-corporate-navy rounded-full"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, contractProgressPercent))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+          {canManage && (
+            <Link
+              to={`/kontrak/${contract.id}/kegiatan/tambah`}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-corporate-navy text-white text-xs font-bold rounded-xl shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Kegiatan</span>
+            </Link>
+          )}
         </div>
-        <div className="flex items-center gap-3 text-xs text-corporate-slate">
-          <Folder className="w-4 h-4 shrink-0" />
-          <span>Belum ada kegiatan pada kontrak ini.</span>
-        </div>
+
+        {activitiesLoading ? (
+          <p className="text-xs text-corporate-slate py-4">Memuat daftar kegiatan...</p>
+        ) : activities.length === 0 ? (
+          <div className="flex items-center gap-3 text-xs text-corporate-slate py-2">
+            <Folder className="w-4 h-4 shrink-0" />
+            <span>Belum ada kegiatan pada kontrak ini.</span>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-corporate-slateLighter text-corporate-navy uppercase border-b border-corporate-border">
+                  <th className="p-3 font-bold">Nama Kegiatan / Lokasi</th>
+                  <th className="p-3 font-bold">Kontraktor</th>
+                  <th className="p-3 font-bold">Item RKK</th>
+                  <th className="p-3 font-bold">Progres Fisik</th>
+                  <th className="p-3 font-bold">Status</th>
+                  <th className="p-3 font-bold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-corporate-border">
+                {activities.map((act) => (
+                  <tr key={act.id} className="hover:bg-slate-50 align-top">
+                    <td className="p-3">
+                      <Link
+                        to={`/kegiatan/${act.id}`}
+                        className="font-bold text-corporate-navy hover:underline"
+                      >
+                        {act.name}
+                      </Link>
+                      <div className="flex items-center gap-1 text-[11px] text-corporate-slate mt-0.5">
+                        <MapPin className="w-3 h-3" />
+                        <span>{act.location}</span>
+                      </div>
+                    </td>
+                    <td className="p-3 text-slate-700">
+                      <div className="inline-flex items-center gap-1">
+                        <HardHat className="w-3.5 h-3.5 text-corporate-slate" />
+                        <span>{act.contractorName}</span>
+                      </div>
+                    </td>
+                    <td className="p-3 whitespace-nowrap text-slate-700">
+                      {act.workItemsCount} item
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="font-bold text-corporate-navy">
+                        {act.progressPercent.toFixed(2)}%
+                      </div>
+                      <div className="w-24 h-1.5 bg-corporate-slateLighter rounded-full overflow-hidden mt-1">
+                        <div
+                          className="h-full bg-corporate-navy rounded-full"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, act.progressPercent))}%`,
+                          }}
+                        />
+                      </div>
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      {act.status === 'ACTIVE' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                          <Clock className="w-3 h-3" /> Aktif
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-corporate-slateLighter text-corporate-slate border border-corporate-border text-[11px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" /> Selesai
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                      <button
+                        onClick={() => navigate(`/kegiatan/${act.id}`)}
+                        className="p-1.5 text-corporate-navy hover:bg-corporate-slateLighter rounded-lg"
+                        title="Detail Kegiatan & RKK"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {canManage && (
+                        <>
+                          <button
+                            onClick={() =>
+                              navigate(`/kontrak/${contract.id}/kegiatan/${act.id}/edit`)
+                            }
+                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg"
+                            title="Edit Kegiatan"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (!window.confirm(`Hapus kegiatan "${act.name}"?`)) return;
+                              try {
+                                await activityService.remove(act.id);
+                                toastSuccess('Kegiatan berhasil dihapus.');
+                                await loadActivities(contract.id);
+                              } catch (err: any) {
+                                toastError(
+                                  getErrorMessage(err, 'Gagal menghapus kegiatan.'),
+                                );
+                              }
+                            }}
+                            className="p-1.5 text-status-danger hover:bg-red-50 rounded-lg"
+                            title="Hapus Kegiatan"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

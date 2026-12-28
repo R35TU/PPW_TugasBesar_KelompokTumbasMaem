@@ -1,144 +1,194 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  MapPin,
-  HardHat,
-  Users,
   ArrowLeft,
+  Calendar,
+  DollarSign,
+  HardHat,
+  MapPin,
   Save,
+  ShieldAlert,
 } from 'lucide-react';
+import { activityService } from '../../services/activity.service';
 import { contractService } from '../../services/contract.service';
-import { useToast } from '../../store/toastStore';
+import { ActivityStatus } from '../../types/activity.types';
+import { ContractItem } from '../../types/contract.types';
+import { useToastStore } from '../../store/toastStore';
 import { SuccessStateModal } from '../../components/ui/SuccessStateModal';
-import { validateRequired } from '../../utils/validation';
+import { formatRupiah, validateRequired } from '../../utils/validation';
+
+const toDateInput = (value?: string) => {
+  if (!value) return '';
+  return String(value).slice(0, 10);
+};
+
+const getErrorMessage = (err: any, fallback: string) => {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || fallback;
+};
 
 export const FormKegiatan: React.FC = () => {
   const navigate = useNavigate();
-  const { contractId, kegiatanIndex } = useParams<{ contractId: string; kegiatanIndex?: string }>();
-  const isEditMode = kegiatanIndex !== undefined;
-  const parsedIndex = kegiatanIndex !== undefined ? parseInt(kegiatanIndex, 10) : -1;
-  const toast = useToast();
+  const { contractId, activityId } = useParams<{
+    contractId: string;
+    activityId?: string;
+  }>();
+  const isEditMode = Boolean(activityId);
+  const toastError = useToastStore((s) => s.showError);
+  const toastSuccess = useToastStore((s) => s.showSuccess);
 
-  const [namaKegiatan, setNamaKegiatan] = useState('');
-  const [lokasi, setLokasi] = useState('');
-  const [sumberDana, setSumberDana] = useState('');
+  const [contract, setContract] = useState<ContractItem | null>(null);
+  const [name, setName] = useState('');
+  const [location, setLocation] = useState('');
+  const [contractorName, setContractorName] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [contractValue, setContractValue] = useState('');
+  const [status, setStatus] = useState<ActivityStatus>('ACTIVE');
 
-  const [kontraktor, setKontraktor] = useState('');
-
-  const [penggunaAnggaran, setPenggunaAnggaran] = useState('');
-  const [stafTeknis1, setStafTeknis1] = useState('');
-  const [stafTeknis2, setStafTeknis2] = useState('');
-  const [siteEngineerKegiatan, setSiteEngineerKegiatan] = useState('');
-
+  const [isFetching, setIsFetching] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isFetching, setIsFetching] = useState(false);
-  const [contractName, setContractName] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const [savedActivityId, setSavedActivityId] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [successDetails, setSuccessDetails] = useState<Array<{ label: string; value: string }>>([]);
+  const [successDetails, setSuccessDetails] = useState<
+    Array<{ label: string; value: string }>
+  >([]);
 
   useEffect(() => {
-    if (contractId) {
-      const loadData = async () => {
-        try {
-          setIsFetching(true);
-          const contract = await contractService.getContractById(contractId);
-          if (contract) {
-            setContractName(contract.namaKontrak);
-            setSumberDana(contract.sumberDana);
-            setSiteEngineerKegiatan(contract.strukturOrganisasi?.siteEngineer || '');
+    const loadInitialData = async () => {
+      if (!contractId) {
+        setFetchError('ID Kontrak tidak valid.');
+        setIsFetching(false);
+        return;
+      }
 
-            if (isEditMode && parsedIndex >= 0 && contract.kegiatans && contract.kegiatans[parsedIndex]) {
-              const k = contract.kegiatans[parsedIndex];
-              setNamaKegiatan(k.namaKegiatan || '');
-              setLokasi(k.lokasi || '');
-              setSumberDana(k.sumberDana || contract.sumberDana);
-              setKontraktor(k.kontraktor || '');
-              setPenggunaAnggaran(k.penggunaAnggaran || '');
-              setStafTeknis1(k.stafTeknis1 || '');
-              setStafTeknis2(k.stafTeknis2 || '');
-              setSiteEngineerKegiatan(k.siteEngineerKegiatan || contract.strukturOrganisasi?.siteEngineer || '');
-            }
-          }
-        } catch {
-          toast.error('Gagal mengambil informasi kontrak untuk kegiatan.');
-        } finally {
-          setIsFetching(false);
+      try {
+        setIsFetching(true);
+        setFetchError(null);
+
+        const contractRes = await contractService.getById(contractId);
+        const parentContract = contractRes.data;
+        setContract(parentContract);
+
+        if (isEditMode && activityId) {
+          const actRes = await activityService.getById(activityId);
+          const act = actRes.data;
+          setName(act.name);
+          setLocation(act.location);
+          setContractorName(act.contractorName);
+          setStartDate(toDateInput(act.startDate));
+          setEndDate(toDateInput(act.endDate));
+          setContractValue(String(act.contractValue ?? 0));
+          setStatus(act.status);
+        } else {
+          setStartDate(toDateInput(parentContract.startDate));
+          setEndDate(toDateInput(parentContract.endDate));
         }
-      };
-      loadData();
-    }
-  }, [contractId, isEditMode, parsedIndex]);
+      } catch (err: any) {
+        setFetchError(getErrorMessage(err, 'Gagal memuat informasi kontrak/kegiatan.'));
+      } finally {
+        setIsFetching(false);
+      }
+    };
+
+    loadInitialData();
+  }, [contractId, activityId, isEditMode]);
 
   const validateForm = (): boolean => {
-    const newErrors: Record<string, string> = {};
+    const nextErrors: Record<string, string> = {};
 
-    const errNama = validateRequired(namaKegiatan, 'Nama Ruas / Kegiatan');
-    if (errNama) newErrors.namaKegiatan = errNama;
+    const errName = validateRequired(name, 'Nama Kegiatan / Ruas');
+    if (errName) nextErrors.name = errName;
+    else if (name.trim().length < 3) nextErrors.name = 'Nama kegiatan minimal 3 karakter.';
 
-    const errLokasi = validateRequired(lokasi, 'Lokasi STA / Wilayah');
-    if (errLokasi) newErrors.lokasi = errLokasi;
+    const errLocation = validateRequired(location, 'Lokasi Kegiatan');
+    if (errLocation) nextErrors.location = errLocation;
 
-    const errKontraktor = validateRequired(kontraktor, 'Nama Kontraktor Pelaksana');
-    if (errKontraktor) newErrors.kontraktor = errKontraktor;
+    const errContractor = validateRequired(contractorName, 'Nama Kontraktor Pelaksana');
+    if (errContractor) nextErrors.contractorName = errContractor;
 
-    const errPa = validateRequired(penggunaAnggaran, 'Pengguna Anggaran / PPK');
-    if (errPa) newErrors.penggunaAnggaran = errPa;
+    if (!startDate) nextErrors.startDate = 'Tanggal mulai wajib diisi.';
+    if (!endDate) nextErrors.endDate = 'Tanggal selesai wajib diisi.';
 
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (startDate && endDate && endDate < startDate) {
+      nextErrors.endDate = 'Tanggal selesai tidak boleh lebih awal daripada tanggal mulai.';
+    }
+
+    if (contract && startDate && endDate) {
+      const cStart = toDateInput(contract.startDate);
+      const cEnd = toDateInput(contract.endDate);
+      if (startDate < cStart || startDate > cEnd) {
+        nextErrors.startDate = `Tanggal mulai harus dalam periode kontrak (${cStart} s.d. ${cEnd}).`;
+      }
+      if (endDate < cStart || endDate > cEnd) {
+        nextErrors.endDate = `Tanggal selesai harus dalam periode kontrak (${cStart} s.d. ${cEnd}).`;
+      }
+    }
+
+    if (contractValue.trim() !== '') {
+      const parsed = Number(contractValue);
+      if (Number.isNaN(parsed) || parsed < 0) {
+        nextErrors.contractValue = 'Nilai kegiatan tidak boleh negatif.';
+      }
+    }
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!contractId) {
-      toast.error('ID Kontrak tidak valid.');
-      return;
-    }
+    if (!contractId) return;
 
     if (!validateForm()) {
-      toast.error('Lengkapi semua data wajib yang ditandai merah.', 'Validasi Form');
+      toastError('Periksa kembali field yang ditandai merah.', 'Validasi Form');
       return;
     }
+
+    const parsedValue = contractValue.trim() === '' ? 0 : Number(contractValue);
 
     try {
       setIsLoading(true);
 
       const payload = {
-        namaKegiatan: namaKegiatan.trim().toUpperCase(),
-        lokasi: lokasi.trim(),
-        sumberDana: sumberDana.trim(),
-        kontraktor: kontraktor.trim().toUpperCase(),
-        penggunaAnggaran: penggunaAnggaran.trim().toUpperCase(),
-        stafTeknis1: stafTeknis1.trim().toUpperCase(),
-        stafTeknis2: stafTeknis2.trim().toUpperCase(),
-        siteEngineerKegiatan: siteEngineerKegiatan.trim().toUpperCase(),
+        name: name.trim(),
+        location: location.trim(),
+        contractorName: contractorName.trim(),
+        startDate,
+        endDate,
+        contractValue: parsedValue,
+        status,
       };
 
-      if (isEditMode && parsedIndex >= 0) {
-        const res = await contractService.updateKegiatan(contractId, parsedIndex, payload);
-        toast.success(res.message || 'Kegiatan ruas berhasil diperbarui via HTTP PUT.', 'Berhasil Diperbarui');
+      if (isEditMode && activityId) {
+        const res = await activityService.update(activityId, payload);
+        setSavedActivityId(res.data.id);
+        toastSuccess(res.message || 'Kegiatan berhasil diperbarui.');
         setSuccessDetails([
-          { label: 'Ruas / Kegiatan', value: payload.namaKegiatan },
-          { label: 'Kontraktor', value: payload.kontraktor },
-          { label: 'Metode Pengiriman', value: 'HTTP PUT (Update)' },
+          { label: 'Nama Kegiatan', value: res.data.name },
+          { label: 'Kontraktor', value: res.data.contractorName },
+          { label: 'Periode', value: `${startDate} s.d. ${endDate}` },
+          { label: 'Nilai Kegiatan', value: formatRupiah(res.data.contractValue) },
         ]);
       } else {
-        const res = await contractService.createKegiatan(contractId, payload);
-        toast.success(res.message || 'Kegiatan ruas berhasil ditambahkan via HTTP POST.', 'Tersimpan');
+        const res = await activityService.create(contractId, payload);
+        setSavedActivityId(res.data.id);
+        toastSuccess(res.message || 'Kegiatan baru berhasil ditambahkan.');
         setSuccessDetails([
-          { label: 'Ruas / Kegiatan', value: payload.namaKegiatan },
-          { label: 'Lokasi STA', value: payload.lokasi },
-          { label: 'Kontraktor', value: payload.kontraktor },
-          { label: 'Metode Pengiriman', value: 'HTTP POST (Create)' },
+          { label: 'Nama Kegiatan', value: res.data.name },
+          { label: 'Lokasi', value: res.data.location },
+          { label: 'Kontraktor', value: res.data.contractorName },
+          { label: 'Periode', value: `${startDate} s.d. ${endDate}` },
         ]);
       }
 
       setShowSuccessModal(true);
     } catch (err: any) {
-      toast.error(err.message || 'Gagal menyimpan kegiatan ruas.');
+      toastError(getErrorMessage(err, 'Gagal menyimpan data kegiatan.'));
     } finally {
       setIsLoading(false);
     }
@@ -153,21 +203,44 @@ export const FormKegiatan: React.FC = () => {
     );
   }
 
+  if (fetchError || !contract) {
+    return (
+      <div className="bg-white rounded-2xl border border-corporate-border p-8 text-center max-w-lg mx-auto my-12 space-y-4 shadow-sm">
+        <div className="w-12 h-12 rounded-xl bg-red-50 text-status-danger flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h2 className="text-base font-bold text-corporate-navy">Form Tidak Dapat Dimuat</h2>
+        <p className="text-xs text-corporate-slate">{fetchError || 'Kontrak tidak ditemukan.'}</p>
+        <Link
+          to="/kontrak"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-corporate-navy text-white text-xs font-bold rounded-xl"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Kembali ke Daftar Kontrak</span>
+        </Link>
+      </div>
+    );
+  }
+
+  const contractStart = toDateInput(contract.startDate);
+  const contractEnd = toDateInput(contract.endDate);
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Link
-          to={`/kontrak/${contractId || ''}`}
+          to={isEditMode && activityId ? `/kegiatan/${activityId}` : `/kontrak/${contract.id}`}
           className="p-2 rounded-xl text-corporate-slate hover:text-corporate-navy hover:bg-white border border-corporate-border transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-corporate-navy tracking-tight">
-            {isEditMode ? 'Edit Ruas / Kegiatan Pengawasan' : 'Tambah Ruas / Kegiatan Baru'}
+            {isEditMode ? 'Edit Kegiatan / Ruas Pengawasan' : 'Tambah Kegiatan / Ruas Baru'}
           </h1>
           <p className="text-xs text-corporate-slate mt-0.5">
-            Kontrak: <strong className="text-corporate-navy">{contractName || 'CV. Tata Saka'}</strong>
+            Kontrak Induk:{' '}
+            <strong className="text-corporate-navy">{contract.name}</strong> ({contract.spkNumber})
           </p>
         </div>
       </div>
@@ -175,184 +248,208 @@ export const FormKegiatan: React.FC = () => {
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="bg-white rounded-2xl border border-corporate-border p-6 shadow-sm space-y-4">
           <div className="flex items-center gap-2.5 pb-3 border-b border-corporate-border text-corporate-navy font-bold text-sm">
-            <MapPin className="w-4 h-4 text-corporate-navy" />
-            <span>1. Data Pokok Ruas Jalan / Kegiatan</span>
+            <MapPin className="w-4 h-4" />
+            <span>1. Data Pokok Kegiatan / Ruas Jalan</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Nama Ruas Jalan / Kegiatan <span className="text-status-danger">*</span>
+                Nama Kegiatan / Ruas Jalan <span className="text-status-danger">*</span>
               </label>
               <input
                 type="text"
-                value={namaKegiatan}
+                value={name}
                 onChange={(e) => {
-                  setNamaKegiatan(e.target.value);
-                  if (errors.namaKegiatan) setErrors((prev) => ({ ...prev, namaKegiatan: '' }));
+                  setName(e.target.value);
+                  if (errors.name) setErrors((prev) => ({ ...prev, name: '' }));
                 }}
                 placeholder="Contoh: RUAS 1: JL. MT HARYONO STA 0+000 - 1+200"
-                className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white uppercase ${
-                  errors.namaKegiatan
+                className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
+                  errors.name
                     ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
                     : 'border-corporate-border focus:border-corporate-navy'
                 }`}
               />
-              {errors.namaKegiatan && (
+              {errors.name && (
                 <span className="text-[11px] font-medium text-status-danger mt-1 block">
-                  {errors.namaKegiatan}
+                  {errors.name}
                 </span>
               )}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Lokasi / Wilayah Kecamatan <span className="text-status-danger">*</span>
+                Lokasi / Wilayah <span className="text-status-danger">*</span>
               </label>
               <input
                 type="text"
-                value={lokasi}
+                value={location}
                 onChange={(e) => {
-                  setLokasi(e.target.value);
-                  if (errors.lokasi) setErrors((prev) => ({ ...prev, lokasi: '' }));
+                  setLocation(e.target.value);
+                  if (errors.location) setErrors((prev) => ({ ...prev, location: '' }));
                 }}
                 placeholder="Contoh: Kec. Purbalingga, Kab. Purbalingga"
                 className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
-                  errors.lokasi
+                  errors.location
                     ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
                     : 'border-corporate-border focus:border-corporate-navy'
                 }`}
               />
-              {errors.lokasi && (
+              {errors.location && (
                 <span className="text-[11px] font-medium text-status-danger mt-1 block">
-                  {errors.lokasi}
+                  {errors.location}
+                </span>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
+                Kontraktor Pelaksana <span className="text-status-danger">*</span>
+              </label>
+              <div className="relative">
+                <HardHat className="w-4 h-4 text-corporate-slate absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={contractorName}
+                  onChange={(e) => {
+                    setContractorName(e.target.value);
+                    if (errors.contractorName) {
+                      setErrors((prev) => ({ ...prev, contractorName: '' }));
+                    }
+                  }}
+                  placeholder="Contoh: PT. BUMI REJEKI ABADI"
+                  className={`w-full pl-10 pr-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
+                    errors.contractorName
+                      ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
+                      : 'border-corporate-border focus:border-corporate-navy'
+                  }`}
+                />
+              </div>
+              {errors.contractorName && (
+                <span className="text-[11px] font-medium text-status-danger mt-1 block">
+                  {errors.contractorName}
                 </span>
               )}
             </div>
           </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-              Sumber Pendanaan
-            </label>
-            <input
-              type="text"
-              value={sumberDana}
-              onChange={(e) => setSumberDana(e.target.value)}
-              placeholder="APBD Kab. Purbalingga"
-              className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-corporate-border rounded-xl text-sm text-slate-800 focus:outline-none focus:border-corporate-navy focus:bg-white"
-            />
-          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-corporate-border p-6 shadow-sm space-y-4">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-corporate-border text-corporate-navy font-bold text-sm">
-            <HardHat className="w-4 h-4 text-corporate-navy" />
-            <span>2. Rekan Penyedia Jasa (Kontraktor Pelaksana)</span>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-              Nama Perusahaan Kontraktor <span className="text-status-danger">*</span>
-            </label>
-            <input
-              type="text"
-              value={kontraktor}
-              onChange={(e) => {
-                setKontraktor(e.target.value);
-                if (errors.kontraktor) setErrors((prev) => ({ ...prev, kontraktor: '' }));
-              }}
-              placeholder="Contoh: PT. BUMI REJEKI ABADI"
-              className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white uppercase ${
-                errors.kontraktor
-                  ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
-                  : 'border-corporate-border focus:border-corporate-navy'
-              }`}
-            />
-            {errors.kontraktor && (
-              <span className="text-[11px] font-medium text-status-danger mt-1 block">
-                {errors.kontraktor}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-corporate-border p-6 shadow-sm space-y-4">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-corporate-border text-corporate-navy font-bold text-sm">
-            <Users className="w-4 h-4 text-corporate-navy" />
-            <span>3. Pejabat & Pengawas Teknis Kegiatan</span>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-corporate-border">
+            <div className="flex items-center gap-2.5 text-corporate-navy font-bold text-sm">
+              <Calendar className="w-4 h-4" />
+              <span>2. Periode Pelaksanaan, Nilai & Status</span>
+            </div>
+            <span className="text-[11px] font-semibold text-corporate-slate">
+              Periode Kontrak: {contractStart} s.d. {contractEnd}
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Pengguna Anggaran / PPK <span className="text-status-danger">*</span>
+                Tanggal Mulai <span className="text-status-danger">*</span>
               </label>
               <input
-                type="text"
-                value={penggunaAnggaran}
+                type="date"
+                min={contractStart}
+                max={contractEnd}
+                value={startDate}
                 onChange={(e) => {
-                  setPenggunaAnggaran(e.target.value);
-                  if (errors.penggunaAnggaran) setErrors((prev) => ({ ...prev, penggunaAnggaran: '' }));
+                  setStartDate(e.target.value);
+                  if (errors.startDate) setErrors((prev) => ({ ...prev, startDate: '' }));
                 }}
-                placeholder="Contoh: GUNAWAN WIBOWO, ST"
-                className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white uppercase ${
-                  errors.penggunaAnggaran
+                className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
+                  errors.startDate
                     ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
                     : 'border-corporate-border focus:border-corporate-navy'
                 }`}
               />
-              {errors.penggunaAnggaran && (
+              {errors.startDate && (
                 <span className="text-[11px] font-medium text-status-danger mt-1 block">
-                  {errors.penggunaAnggaran}
+                  {errors.startDate}
                 </span>
               )}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Site Engineer Pengawas (Konsultan)
+                Tanggal Selesai <span className="text-status-danger">*</span>
               </label>
               <input
-                type="text"
-                value={siteEngineerKegiatan}
-                onChange={(e) => setSiteEngineerKegiatan(e.target.value)}
-                placeholder="SENDAYU GALIH K., ST"
-                className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-corporate-border rounded-xl text-sm text-slate-800 focus:outline-none focus:border-corporate-navy focus:bg-white uppercase"
+                type="date"
+                min={startDate || contractStart}
+                max={contractEnd}
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  if (errors.endDate) setErrors((prev) => ({ ...prev, endDate: '' }));
+                }}
+                className={`w-full px-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
+                  errors.endDate
+                    ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
+                    : 'border-corporate-border focus:border-corporate-navy'
+                }`}
               />
+              {errors.endDate && (
+                <span className="text-[11px] font-medium text-status-danger mt-1 block">
+                  {errors.endDate}
+                </span>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Staf Teknis Dinas 1
+                Nilai Pagu Kegiatan (Rp)
               </label>
-              <input
-                type="text"
-                value={stafTeknis1}
-                onChange={(e) => setStafTeknis1(e.target.value)}
-                placeholder="Contoh: TRI HARYANTO, ST"
-                className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-corporate-border rounded-xl text-sm text-slate-800 focus:outline-none focus:border-corporate-navy focus:bg-white uppercase"
-              />
+              <div className="relative">
+                <DollarSign className="w-4 h-4 text-corporate-slate absolute left-3.5 top-3" />
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={contractValue}
+                  onChange={(e) => {
+                    setContractValue(e.target.value);
+                    if (errors.contractValue) {
+                      setErrors((prev) => ({ ...prev, contractValue: '' }));
+                    }
+                  }}
+                  placeholder="Contoh: 1200000000"
+                  className={`w-full pl-10 pr-3.5 py-2.5 bg-[#F8FAFC] border rounded-xl text-sm text-slate-800 focus:outline-none focus:bg-white ${
+                    errors.contractValue
+                      ? 'border-status-danger ring-1 ring-status-danger bg-red-50/20'
+                      : 'border-corporate-border focus:border-corporate-navy'
+                  }`}
+                />
+              </div>
+              {errors.contractValue && (
+                <span className="text-[11px] font-medium text-status-danger mt-1 block">
+                  {errors.contractValue}
+                </span>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-corporate-navy mb-1.5">
-                Staf Teknis Dinas 2
+                Status Kegiatan
               </label>
-              <input
-                type="text"
-                value={stafTeknis2}
-                onChange={(e) => setStafTeknis2(e.target.value)}
-                placeholder="Contoh: BAGUS PRAMONO, A.Md"
-                className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-corporate-border rounded-xl text-sm text-slate-800 focus:outline-none focus:border-corporate-navy focus:bg-white uppercase"
-              />
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as ActivityStatus)}
+                className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-corporate-border rounded-xl text-sm text-slate-800 focus:outline-none focus:border-corporate-navy focus:bg-white"
+              >
+                <option value="ACTIVE">Aktif (ACTIVE)</option>
+                <option value="COMPLETED">Selesai (COMPLETED)</option>
+              </select>
             </div>
           </div>
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link
-            to={`/kontrak/${contractId || ''}`}
+            to={isEditMode && activityId ? `/kegiatan/${activityId}` : `/kontrak/${contract.id}`}
             className="px-5 py-2.5 rounded-xl border border-corporate-border bg-white text-corporate-slate hover:bg-corporate-slateLighter text-sm font-semibold transition-colors"
           >
             Batal
@@ -362,38 +459,40 @@ export const FormKegiatan: React.FC = () => {
             disabled={isLoading}
             className="px-6 py-2.5 rounded-xl bg-corporate-navy text-white text-sm font-bold hover:bg-corporate-slateDark transition-all flex items-center gap-2 shadow-sm disabled:opacity-60"
           >
-            {isLoading ? (
-              <span>Mengirim via HTTP {isEditMode ? 'PUT' : 'POST'}...</span>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>{isEditMode ? 'Simpan Perubahan Ruas (PUT)' : 'Tambah Ruas Baru (POST)'}</span>
-              </>
-            )}
+            <Save className="w-4 h-4" />
+            <span>
+              {isLoading
+                ? 'Menyimpan...'
+                : isEditMode
+                  ? 'Simpan Perubahan'
+                  : 'Tambah Kegiatan'}
+            </span>
           </button>
         </div>
       </form>
 
       <SuccessStateModal
         isOpen={showSuccessModal}
-        title={isEditMode ? 'Kegiatan Ruas Diperbarui!' : 'Kegiatan Ruas Berhasil Ditambahkan!'}
+        title={isEditMode ? 'Kegiatan Berhasil Diperbarui!' : 'Kegiatan Berhasil Ditambahkan!'}
         description={
           isEditMode
-            ? 'Perubahan data ruas kegiatan telah berhasil diperbarui via HTTP PUT.'
-            : 'Ruas kegiatan baru telah tersimpan via HTTP POST di bawah kontrak pengawasan ini.'
+            ? 'Data kegiatan telah diperbarui di database. Anda dapat melanjutkan pengelolaan RKK Ringkas.'
+            : 'Kegiatan baru berhasil tersimpan. Lanjutkan untuk menyusun daftar item pekerjaan (RKK Ringkas).'
         }
         details={successDetails}
-        primaryActionLabel="Kembali ke Detail Kontrak"
+        primaryActionLabel="Buka Detail & Kelola RKK"
         onPrimaryAction={() => {
           setShowSuccessModal(false);
-          navigate(`/kontrak/${contractId || ''}`);
+          if (savedActivityId) {
+            navigate(`/kegiatan/${savedActivityId}`);
+          } else {
+            navigate(`/kontrak/${contract.id}`);
+          }
         }}
-        secondaryActionLabel={isEditMode ? undefined : 'Tambah Ruas Lain'}
+        secondaryActionLabel="Kembali ke Detail Kontrak"
         onSecondaryAction={() => {
           setShowSuccessModal(false);
-          setNamaKegiatan('');
-          setLokasi('');
-          setKontraktor('');
+          navigate(`/kontrak/${contract.id}`);
         }}
       />
     </div>
