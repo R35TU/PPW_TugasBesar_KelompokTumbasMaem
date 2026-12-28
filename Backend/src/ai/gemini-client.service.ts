@@ -64,6 +64,30 @@ export interface WorkItemSuggestionsAiResult {
   suggestions: WorkItemSuggestionItem[];
 }
 
+export interface DailyReportWorkItemInputForAi {
+  description: string;
+  unit: string;
+  actualVolume: number;
+  notes?: string;
+}
+
+export interface DailyReportEnhanceInputForAi {
+  activityName: string;
+  reportDate: string;
+  locationSta: string;
+  weatherCondition: string;
+  workSummary: string;
+  issues?: string;
+  workItems: DailyReportWorkItemInputForAi[];
+}
+
+export interface DailyReportEnhanceAiResult {
+  formalWorkSummary: string;
+  identifiedRisks: string[];
+  suggestedInstruction: string;
+  completenessNotes: string[];
+}
+
 @Injectable()
 export class GeminiClientService {
   private readonly logger = new Logger(GeminiClientService.name);
@@ -150,6 +174,59 @@ export class GeminiClientService {
 
     const rawText = await this.requestJsonText(prompt);
     return this.parseAndValidateWorkItemSuggestions(rawText);
+  }
+
+  async enhanceDailyReport(
+    input: DailyReportEnhanceInputForAi,
+  ): Promise<DailyReportEnhanceAiResult> {
+    const compactItems = (input.workItems || []).slice(0, 50).map((item) => ({
+      uraian: item.description,
+      satuan: item.unit,
+      volumeRealisasi: item.actualVolume,
+      catatan: item.notes || '',
+    }));
+
+    const prompt = [
+      'Anda adalah asisten teknis penyusunan laporan harian pengawasan konstruksi SAKA-REP (Use Case Utama AI #1).',
+      'Rapikan ringkasan pekerjaan mentah menjadi bahasa laporan teknis yang formal dalam Bahasa Indonesia.',
+      'Identifikasi potensi risiko teknis/lapangan, sarankan instruksi pengawas yang konstruktif, dan catat kekurangan kelengkapan laporan.',
+      'Jangan mengarang angka volume baru, mengubah volume realisasi, maupun menghitung bobot atau progres fisik.',
+      'Kembalikan HANYA JSON valid tanpa markdown dan tanpa tag HTML dengan struktur persis:',
+      '{"formalWorkSummary": string, "identifiedRisks": string[], "suggestedInstruction": string, "completenessNotes": string[]}',
+      'Data laporan harian:',
+      JSON.stringify({
+        namaKegiatan: input.activityName,
+        tanggal: input.reportDate,
+        lokasiSta: input.locationSta,
+        cuaca: input.weatherCondition,
+        ringkasanMentah: input.workSummary,
+        kendala: input.issues || '',
+        realisasiItemPekerjaan: compactItems,
+      }),
+    ].join('\n');
+
+    try {
+      const rawText = await this.requestJsonText(prompt);
+      return this.parseAndValidateDailyReportEnhance(rawText);
+    } catch (error) {
+      if (error instanceof GatewayTimeoutException) {
+        throw new BadGatewayException(
+          'Permintaan analisis ke layanan Gemini AI melebihi batas waktu. Anda tetap dapat menyimpan laporan secara manual.',
+        );
+      }
+      if (error instanceof ServiceUnavailableException) {
+        throw new BadGatewayException(
+          'Layanan Gemini AI belum terkonfigurasi. Anda tetap dapat menyimpan laporan secara manual.',
+        );
+      }
+      if (error instanceof BadGatewayException) {
+        throw error;
+      }
+      this.logger.error('Gagal memproses AI enhance laporan harian', error);
+      throw new BadGatewayException(
+        'Layanan Gemini AI sedang tidak dapat diakses. Anda tetap dapat menyimpan laporan secara manual.',
+      );
+    }
   }
 
   private async requestJsonText(prompt: string): Promise<string> {
@@ -344,5 +421,50 @@ export class GeminiClientService {
     }
 
     return { suggestions };
+  }
+
+  private stripHtmlFromAiText(value: string): string {
+    return value
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/javascript\s*:/gi, '')
+      .trim();
+  }
+
+  parseAndValidateDailyReportEnhance(
+    rawText: string,
+  ): DailyReportEnhanceAiResult {
+    const obj = this.parseJsonObject(rawText);
+
+    if (
+      typeof obj.formalWorkSummary !== 'string' ||
+      !obj.formalWorkSummary.trim() ||
+      !Array.isArray(obj.identifiedRisks) ||
+      typeof obj.suggestedInstruction !== 'string' ||
+      !Array.isArray(obj.completenessNotes)
+    ) {
+      throw new BadGatewayException(
+        'Output AI tidak sesuai skema JSON yang diharapkan (formalWorkSummary, identifiedRisks[], suggestedInstruction, completenessNotes[]).',
+      );
+    }
+
+    const formalWorkSummary = this.stripHtmlFromAiText(obj.formalWorkSummary);
+    if (!formalWorkSummary) {
+      throw new BadGatewayException(
+        'Output AI menghasilkan formalWorkSummary kosong setelah sanitasi.',
+      );
+    }
+
+    return {
+      formalWorkSummary,
+      identifiedRisks: this.cleanStringArray(obj.identifiedRisks)
+        .map((item) => this.stripHtmlFromAiText(item))
+        .filter((item) => item.length > 0),
+      suggestedInstruction: this.stripHtmlFromAiText(obj.suggestedInstruction),
+      completenessNotes: this.cleanStringArray(obj.completenessNotes)
+        .map((item) => this.stripHtmlFromAiText(item))
+        .filter((item) => item.length > 0),
+    };
   }
 }
