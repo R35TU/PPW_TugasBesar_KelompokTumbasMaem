@@ -37,7 +37,7 @@ async function bootstrap() {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('SAKA-REP API (CV. Tata Saka Consultant)')
     .setDescription(
-      'Dokumentasi API Task 1: Auth (JWT), Manajemen Akun (RBAC), Profil & Audit Log + AI Ringkasan Aktivitas',
+      'Dokumentasi API SAKA-REP Web: Auth (JWT & RBAC), Users, AuditLog, Kontrak, Kegiatan, RKK Ringkas & Engine Progres + Integrasi Google Gemini AI',
     )
     .setVersion('1.0.0')
     .addBearerAuth()

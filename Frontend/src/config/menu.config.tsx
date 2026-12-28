@@ -2,7 +2,6 @@ import {
   LayoutDashboard,
   Folder,
   FileText,
-  TrendingUp,
   User,
   MessageSquare,
   Users,
@@ -23,12 +22,6 @@ export const MAIN_NAV_ITEMS: NavMenuItem[] = [
     roles: ['ADMIN'],
   },
   {
-    title: 'Audit Log',
-    path: '/audit-logs',
-    icon: <Activity className="w-5 h-5" />,
-    roles: ['ADMIN', 'KONSULTAN', 'DINAS'],
-  },
-  {
     title: 'Kontrak',
     path: '/kontrak',
     icon: <Folder className="w-5 h-5" />,
@@ -40,14 +33,15 @@ export const MAIN_NAV_ITEMS: NavMenuItem[] = [
     icon: <FileText className="w-5 h-5" />,
   },
   {
+    title: 'Audit Log',
+    path: '/audit-logs',
+    icon: <Activity className="w-5 h-5" />,
+    roles: ['ADMIN', 'KONSULTAN', 'DINAS'],
+  },
+  {
     title: 'Feedback Evaluasi',
     path: '/feedback',
     icon: <MessageSquare className="w-5 h-5" />,
-  },
-  {
-    title: 'Timeline',
-    path: '/timeline',
-    icon: <TrendingUp className="w-5 h-5" />,
   },
   {
     title: 'Akun',

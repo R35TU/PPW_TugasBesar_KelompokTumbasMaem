@@ -23,35 +23,113 @@ model User {
   avatarUrl       String?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
-  auditLogs       AuditLog[]
-  contractsOwned  Contract[] @relation("ContractDinas")
-  contractsCreated Contract[] @relation("ContractCreator")
+  auditLogs        AuditLog[]
+  contractsOwned   Contract[]    @relation("ContractDinas")
+  contractsCreated Contract[]    @relation("ContractCreator")
+  dailyReports     DailyReport[] @relation("DailyReportAuthor")
 
   @@index([role])
 }
 
 model Contract {
-  id            String   @id @default(uuid())
+  id            String     @id @default(uuid())
   name          String
   activityType  String
-  spkNumber     String   @unique
+  spkNumber     String     @unique
   spmkNumber    String
   startDate     DateTime
   endDate       DateTime
   contractValue Decimal
   fundingSource String
   description   String?
-  status        String   @default("ACTIVE") // ACTIVE | COMPLETED
+  status        String     @default("ACTIVE") // ACTIVE | COMPLETED
   dinasId       String?
-  dinas         User?    @relation("ContractDinas", fields: [dinasId], references: [id], onDelete: SetNull)
+  dinas         User?      @relation("ContractDinas", fields: [dinasId], references: [id], onDelete: SetNull)
   createdById   String?
-  createdBy     User?    @relation("ContractCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdBy     User?      @relation("ContractCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  activities    Activity[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   @@index([dinasId])
   @@index([status])
   @@index([createdAt])
+}
+
+model Activity {
+  id             String        @id @default(uuid())
+  contractId     String
+  contract       Contract      @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  name           String
+  location       String
+  contractorName String
+  startDate      DateTime
+  endDate        DateTime
+  contractValue  Decimal       @default(0)
+  status         String        @default("ACTIVE") // ACTIVE | COMPLETED
+  workItems      WorkItem[]
+  dailyReports   DailyReport[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([contractId])
+  @@index([status])
+}
+
+model WorkItem {
+  id               String                @id @default(uuid())
+  activityId       String
+  activity         Activity              @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  divisionName     String?
+  paymentCode      String?
+  description      String
+  unit             String
+  targetVolume     Decimal
+  unitPrice        Decimal
+  weightPercent    Decimal               @default(0)
+  dailyReportItems DailyReportWorkItem[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@unique([activityId, paymentCode])
+  @@index([activityId])
+}
+
+model DailyReport {
+  id                    String                @id @default(uuid())
+  activityId            String
+  activity              Activity              @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  authorId              String?
+  author                User?                 @relation("DailyReportAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  reportDate            DateTime
+  locationSta           String
+  weatherCondition      String
+  workSummary           String
+  issues                String?
+  consultantInstruction String?
+  aiEnhancedNotes       String?
+  photoUrl              String?
+  status                String                @default("DRAFT") // DRAFT | VERIFIED
+  items                 DailyReportWorkItem[]
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  @@index([activityId, reportDate])
+  @@index([authorId])
+  @@index([status])
+}
+
+model DailyReportWorkItem {
+  id            String      @id @default(uuid())
+  dailyReportId String
+  dailyReport   DailyReport @relation(fields: [dailyReportId], references: [id], onDelete: Cascade)
+  workItemId    String
+  workItem      WorkItem    @relation(fields: [workItemId], references: [id], onDelete: Restrict)
+  actualVolume  Decimal
+  notes         String?
+
+  @@unique([dailyReportId, workItemId])
+  @@index([workItemId])
 }
 
 model AuditLog {

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -70,14 +71,22 @@ export const useToastStore = create<ToastState>((set, get) => ({
 }));
 
 export const useToast = () => {
-  const { showSuccess, showError, showWarning, showInfo, dismissToast } = useToastStore();
-  return {
-    success: showSuccess,
-    error: showError,
-    warning: showWarning,
-    info: showInfo,
-    dismiss: dismissToast,
-  };
+  const showSuccess = useToastStore((s) => s.showSuccess);
+  const showError = useToastStore((s) => s.showError);
+  const showWarning = useToastStore((s) => s.showWarning);
+  const showInfo = useToastStore((s) => s.showInfo);
+  const dismissToast = useToastStore((s) => s.dismissToast);
+
+  return useMemo(
+    () => ({
+      success: showSuccess,
+      error: showError,
+      warning: showWarning,
+      info: showInfo,
+      dismiss: dismissToast,
+    }),
+    [showSuccess, showError, showWarning, showInfo, dismissToast],
+  );
 };
 
 export default useToastStore;
